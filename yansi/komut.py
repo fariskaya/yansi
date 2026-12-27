@@ -1,6 +1,7 @@
 """Komut satırı."""
 import argparse
 import json
+import os
 import shlex
 import sqlite3
 import sys
@@ -32,7 +33,8 @@ def _kume_yaz(k):
 
 
 def _girdi_oku(a):
-    """--girdi dosyasındaki alanları komut seçeneği yerine koyar; ad ve mesaj metni kabuktan geçmez."""
+    """--girdi dosyasındaki alanları komut seçeneği yerine koyar; ad ve mesaj metni kabuktan geçmez.
+    Dosya okununca silinir; tanınmayan dosya silinmez, çünkü yanlışlıkla verilmiş başka bir dosya olabilir."""
     try:
         with open(a.girdi, encoding="utf-8-sig") as f:
             g = json.load(f)
@@ -42,7 +44,12 @@ def _girdi_oku(a):
         g = None
     alanlar = {"kisi", "gelen", "son", "kume", "dosya", "ben"} & set(vars(a))
     if not isinstance(g, dict) or not all(isinstance(v, str) for v in g.values()) or not set(g) <= alanlar:
-        raise Hata(f"--girdi dosyası bir JSON nesnesi olmalı; alanları metin: {', '.join(sorted(alanlar))}.")
+        raise Hata(f"--girdi dosyası bir JSON nesnesi olmalı; alanları metin: {', '.join(sorted(alanlar))}. "
+                   "Dosya silinmedi; düzeltip aynı yolla yeniden ver.")
+    try:
+        os.unlink(a.girdi)
+    except OSError:
+        print("Uyarı: --girdi dosyası silinemedi; içinde mesaj var, sen sil.", file=sys.stderr)
     for ad, deger in g.items():
         setattr(a, ad, [deger] if ad == "ben" else deger)
 
@@ -162,7 +169,7 @@ def main(argv=None):
         k = alt.add_parser(ad, help=yardim, description=yardim)
         k.set_defaults(is_=is_, zorunlu=zorunlu)
         if girdi:
-            k.add_argument("--girdi", metavar="DOSYA", help="seçenekleri JSON dosyasından oku (ajanlar için)")
+            k.add_argument("--girdi", metavar="DOSYA", help="seçenekleri JSON dosyasından oku ve DOSYAYI SİL (ajanlar için)")
         return k
 
     k = komut("ogren", ogren, "WhatsApp .txt, .mbox, .eml klasörü ya da .jsonl dosyasından öğren", ["dosya"])
@@ -208,5 +215,5 @@ def main(argv=None):
     except Hata as h:
         sys.exit(f"Hata: {h}")
     except (OSError, sqlite3.Error):
-        sys.exit("Hata: Kayda erişilemedi. Veri klasörünün iznini ve diskte yer olduğunu denetle; başka bir yansi "
+        sys.exit("Hata: Dosyaya ya da kayda erişilemedi. İkisinin de iznini ve diskte yer olduğunu denetle; başka bir yansi "
                  "çalışıyorsa bitmesini bekle.")

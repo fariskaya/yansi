@@ -17,16 +17,16 @@ Karşıdakinin sorduğu her şeye tek tek bak: gün, saat, fiyat, adres, evet/ha
 
 ## 2. Paketi al
 
-Kişi adını ve gelen mesajı komut satırına hiç yazma; içlerindeki işaretler kabukta çalışabilir. Dosya yazma aracınla (kabukla değil) geçici klasöre, adı sabit bir JSON dosyası yaz:
+Kişi adını ve gelen mesajı komut satırına hiç yazma; içlerindeki işaretler kabukta çalışabilir. Dosya yazma aracınla (kabukla değil) geçici klasöre, her seferinde yeni adla bir JSON dosyası yaz (örneğin `/tmp/yansi-7f3k9q.json`; ada kişi adı koyma):
 
 ```json
 {"kisi": "Ad", "gelen": "gelen mesaj"}
 ```
 
-Sonra yalnız dosyanın yolunu ver:
+Sonra yalnız dosyanın tam yolunu ver. Komut dosyayı okur okumaz kendisi siler; "silinmedi" hatası verirse düzeltip aynı yola yeniden yaz:
 
 ```bash
-yansi hazirla --girdi yansi-girdi.json --json
+yansi hazirla --girdi /tmp/yansi-7f3k9q.json --json
 ```
 
 Hatırlatma yazacaksan `gelen` alanını koyma, komuta `--amac hatirlatma` ekle. Mail yazacaksan `--kanal mail` ekle. Komut yoksa ya da hata verirse bunu söyle; üslubu biliyormuş gibi yapma.
@@ -45,18 +45,16 @@ Kullanıcıya yalnız taslağı ver. Gönderme; kullanıcı gönderir.
 
 ## 4. Düzeltmeden öğren
 
-Kullanıcı "şöyle değiştirdim" ya da "bunu gönderdim" derse son hâli aynı dosya yoluyla kaydet:
+Kullanıcı "şöyle değiştirdim" ya da "bunu gönderdim" derse son hâli yine yeni bir dosyayla kaydet:
 
 ```json
 {"kisi": "Ad", "gelen": "gelen mesaj", "son": "gönderilen son hâl"}
 ```
 
 ```bash
-yansi duzelt --girdi yansi-girdi.json
+yansi duzelt --girdi /tmp/yansi-2m8xtd.json
 ```
-
-İşin bitince geçici dosyayı sil; silemiyorsan dosya yazma aracınla içini `{}` yap.
 
 ## İlk kurulum
 
-`yansi kisiler` boşsa kullanıcıdan dışa aktardığı dosyayı ve dosyada geçen kendi adını iste; `{"dosya": "...", "ben": "..."}` yaz, `yansi ogren --girdi yansi-girdi.json` çalıştır. Sonra `yansi kisiler` çıktısındaki kümeleri kullanıcıya göster; onayladıklarını `{"kisi": "...", "kume": "..."}` ve `yansi kume --girdi yansi-girdi.json` ile yaz. Kendin onaylama. Çıktıdaki "Uyarı" satırlarını kullanıcıya aktar.
+`yansi kisiler` boşsa kullanıcıdan dışa aktardığı dosyayı ve dosyada geçen kendi adını iste; `{"dosya": "...", "ben": "..."}` yaz, `yansi ogren --girdi <yol>` çalıştır. Sonra `yansi kisiler` çıktısındaki kümeleri kullanıcıya göster; onayladıklarını `{"kisi": "...", "kume": "..."}` ve `yansi kume --girdi <yol>` ile yaz. Kendin onaylama. Çıktıdaki "Uyarı" satırlarını kullanıcıya aktar.

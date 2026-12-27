@@ -69,10 +69,11 @@ Yansı kişileri aile, arkadaş, iş, müşteri ve resmî diye kümeler. İlk k�
 
 ## Nasıl çalışır
 
-- **Yalnız senin yazdıkların üsluptur.** Karşının mesajı "neye cevap verdin" bilgisi için durur. Kimin yazdığı kesin değilse mesaj atılır: mailde alıntının başladığı yerden sonrası bütünüyle (araya yazdığın cevaplar da), alıntı sınırı bulunamayan uzun yanıtlar (sayısını söyler), imza, otomatik cevap ve iletilen metin; WhatsApp'ta medya ve sistem satırları, `~ Ad` diye görünen kişiler ve içine tarihli konuşma yapıştırılmış mesajlar.
+- **Yalnız senin yazdıkların üsluptur.** Karşının mesajı "neye cevap verdin" bilgisi için durur. WhatsApp'ta medya ve sistem satırları, `~ Ad` diye görünen kişiler ve içine tarihli konuşma yapıştırılmış mesajlar atılır.
+- **Mailde üç kural var.** Yeni yazdığın mail olduğu gibi alınır. Alıntı işareti (`>`, "... yazdı:", Kimden/Konu başlıkları) varsa işaretten öncesi alınır, sonrası atılır; araya yazdığın cevaplar da gider. Yanıt ya da iletme olup işareti olmayan mail tümden atlanır, `ogren` sayısını yazar. İmza ve otomatik cevap da ayıklanır.
 - **WhatsApp'ta iletilen mesaj ayıklanamaz.** Dışa aktarılan dosya "iletildi" bilgisini taşımaz; ilettiğin yazı senin sayılır. Yanlış bir örnek görürsen o kişiyi `unut`.
 - **Bilgi üsluptan ayrıdır.** Örneklerdeki tarih, saat, tutar, telefon, IBAN, adres, bağlantı, mail, plaka, kullanıcı adı, şifre ve uzun numara `[tarih]`, `[tutar]` gibi yer tutucuya döner. Maskeleme kalıplarla yapılır ve her şeyi yakalamaz.
-- **Maskede kalanlar:** mesajda adı geçen üçüncü kişiler, "yarın" gibi göreli günler, "yan dükkân" gibi yer tarifleri, para birimi yazılmamış küçük sayılar ("yüz elli olur"), `:` konmadan yazılmış rakamsız şifreler. Hassas bir yazışman varsa o kişiyi hiç öğretme.
+- **Maskede kalanlar:** mesajda adı geçen üçüncü kişiler, "yarın" gibi göreli günler, "yan dükkân" gibi yer tarifleri, birimi yazılmamış tutarlar ("8500 gönderdim", "300'e anlaştık", "yüz elli olur"), yazıyla ya da "ayın" ile söylenen günler ("on beşinde", "ayın 15'inde"), "saat" denmeden yazıyla söylenen saatler ("üçte orada"), küçük harfle yazılmış adresler, `:` konmadan yazılmış rakamsız şifreler. Hassas bir yazışman varsa o kişiyi hiç öğretme.
 - **Veri azsa söyler.** Bir kişiye 15'ten az mesajın varsa sınırlar kümesinden, o da azsa bütün mesajlarından alınır ve `uyari` alanında yazar.
 - **Başkasına yazdığın metin kendiliğinden taşınmaz.** Az mesajlı kişiye başkasından örnek, ancak ikisini de aynı kümeye sen onayladıysan verilir. O zaman da yalnız senin yazdığın girer, karşının sözü girmez, kayıtlı kişi adları `[kişi]` olur. Küme tahminse ya da genel profile düşülmüşse yalnız sayılar gider.
 - **Grup sohbetinde** kime cevap verdiğin belli olmadığı için eş kurulmaz; yazdıkların yalnız genel sayılara girer.
@@ -86,8 +87,8 @@ Paketin alanları: `surum`, `kisi`, `kume`, `kume_onayli`, `sinirlar` (`ortanca_
 - **Yerel olan araçtır, model değil.** `hazirla` çıktısı (en çok 8 maskeli örnek) ve gelen mesaj, kullandığın ajanın modeline gider. Bunu istemediğin kişiyi hiç öğretme ya da `yansi unut` ile sil.
 - Yansı ağa bağlanmaz, mesaj göndermez, model çağırmaz, kullanım verisi toplamaz.
 - Kayıt tek dosyadır, şifreli değildir, yalnız senin kullanıcına açıktır: Linux `~/.local/share/yansi`, macOS `~/Library/Application Support/yansi`, Windows `%LOCALAPPDATA%\yansi`. `YANSI_VERI` ile değişir.
-- `unut` kişinin mesajlarını veritabanının boş sayfalarından da siler, adını kalan mesajlarda `[kişi]` yapar. Takma adlar, dışa aktardığın dosyalar, yedeklerin ve sonradan yükleyeceğin dosyalar buna dahil değildir.
-- Ajan kişi adını ve mesajı komut satırına yazmaz, `--girdi` ile geçici bir JSON dosyasından verir. Mesajın içindeki işaretler böylece bilgisayarında komut olarak çalışamaz.
+- `unut` kişinin mesajlarını veritabanının boş sayfalarından da siler. Tam adını kalan mesajlarda `[kişi]` yapar; adın tek başına geçen parçası ("Umut'a sor") yalnız büyük harfle yazılmışsa değişir, küçük harfle yazdığın ad kalabilir. Takma adlar, dışa aktardığın dosyalar, yedeklerin ve sonradan yükleyeceğin dosyalar buna dahil değildir.
+- Ajan kişi adını ve mesajı komut satırına yazmaz, `--girdi` ile geçici bir JSON dosyasından verir. Yansı bu dosyayı okuyunca **siler**; içeriğini tanımadığı dosyaya (bozuk JSON, başka alanlar) dokunmaz ve hatada "silinmedi" der. Mesajın içindeki işaretler böylece bilgisayarında komut olarak çalışamaz.
 
 ## Sınırları
 

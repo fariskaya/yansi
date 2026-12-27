@@ -135,12 +135,14 @@ def yalniz_bilgi(s):
 _EK = (r"(?:n?[iu]n|y?[iu]|y?[ea]|[dt][ea]n?|n[dt][ea]n?|y?l[ea]|l[ea]r\w*)?")
 
 
-def adlari_maskele(s, adlar):
-    """Bilinen kişi adlarını ("Bora", "boraya", "Bora'nın") gizler. adlar: sade biçimde küme."""
+def adlari_maskele(s, adlar, yalniz_buyuk=False):
+    """Bilinen kişi adlarını ("Bora", "boraya", "Bora'nın") gizler; yalniz_buyuk ise "umutla" kalır. adlar: sade biçimde küme."""
     if not adlar:
         return s
     parca, son = [], 0
     for m in re.finditer(rf"\b(?:{'|'.join(map(re.escape, sorted(adlar)))}){_EK}\b", sade(s)):
+        if yalniz_buyuk and not s[m.start()].isupper():
+            continue
         parca += [s[son:m.start()], "[kişi]"]
         son = m.end()
     return "".join(parca) + s[son:]

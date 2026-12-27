@@ -6,6 +6,7 @@ Kural: karşının sözü benden sayılmaz. Kimin yazdığı kesin değilse mesa
 import email
 import email.policy
 import hashlib
+import itertools
 import json
 import mailbox
 import re
@@ -21,7 +22,6 @@ from .metin import GORUNMEZ, Hata, sade, temizle, yalniz_bilgi
 CEVAP_SURESI = timedelta(hours=24)  # Daha geç yazılan, eski mesaja cevap sayılmaz.
 AYNI_CEVAP = timedelta(hours=1)  # Arka arkaya yazılanlar bu arayla tek cevaptır; sonrası yeni konu.
 GELEN_SINIR = 1000
-YANIT_SINIR = 300  # Alıntı sınırı bulunamayan yanıt mailinde bundan uzun gövde kimin belli değildir.
 
 
 @dataclass
@@ -37,13 +37,7 @@ class Yazisma:
 
 def oku(yol, ben, kisi=None):
     """ben: kullanıcının adları ve mail adresleri (sade biçimde küme)."""
-    try:
-        return _oku(Path(yol), ben, kisi)
-    except OSError:
-        raise Hata("Dosya okunamadı. Okuma iznin olduğunu denetle.") from None
-
-
-def _oku(yol, ben, kisi):
+    yol = Path(yol)
     if not yol.exists():
         raise Hata("Dosya bulunamadı. Yolu kontrol et; boşluk varsa tırnak içine al.")
     if yol.is_dir():
@@ -70,6 +64,10 @@ _YAPISTIRMA = re.compile(
 
 def _alinir(metin):
     return bool(metin) and not _YAPISTIRMA.search(metin) and not yalniz_bilgi(metin)
+
+
+def _satirlar(metin):
+    return metin.replace("\r\n", "\n").replace("\r", "\n").split("\n")
 
 
 def _eslestir(akis):
@@ -106,7 +104,7 @@ _ATLA = re.compile(
     r"|this message was deleted by .*|bu mesaj .* tarafindan silindi)\.?|null"
     r"|(?:missed (?:voice|video) call|cevapsiz (?:sesli|goruntulu) arama).*"
     r"|(?:voice|video) call, .*|(?:sesli|goruntulu) arama, .*"
-    r"|(?:live location shared|canli konum paylasildi).*|(?:location|konum|poll|anket|event|etkinlik)\s?:.*"
+    r"|(?:live location shared|canli konum paylasildi).*|(?:location|konum|poll|anket|oylama|event|etkinlik)\s?:.*"
     r"|waiting for this message.*|bu mesaj bekleniyor.*", re.S)
 _DUZENLENDI = re.compile(r"\s*<(?:bu mesaj duzenlendi|this message was edited)>$")
 _GRUP = re.compile(
@@ -138,29 +136,29 @@ def _gun(uclu, sira):
     return datetime(y + 2000 if y < 100 else y, a, g)
 
 
-def _iki_noktali_ad(satirlar, ben):
+def _iki_noktali_ad(satirlar, ben, grup):
     """"Kargo: Şube: metin" satırında adın nerede bittiği belli değildir. satirlar: [ad, metin, ...]; yerinde düzeltir."""
     parcalar = defaultdict(Counter)
     for s in satirlar:
         m = re.match(r"([^:\n]{1,40}): ", s[1])
         parcalar[s[0]][m[1] if m else None] += 1
-    baskasi_var = any(sade(ad) not in ben for ad in parcalar)
+    baskasi_sayisi = sum(sade(ad) not in ben for ad in parcalar)
     for s in satirlar:
         for ek, n in parcalar[s[0]].items():
             if ek is None or not s[1].startswith(ek + ": "):
                 continue
-            if sade(s[0]) in ben:  # Karşıdakinin adı benimkiyle başlıyor olabilir: şüphede benden sayılmaz.
-                baskasi = n > 1 or not baskasi_var
+            if sade(s[0]) in ben:  # Karşıdakinin adı benimkiyle başlıyor olabilir. İkili sohbette karşıdaki belliyse söz benimdir.
+                baskasi = not baskasi_sayisi or (n > 1 and (grup or baskasi_sayisi > 1))
             else:
                 baskasi = n > 1 and len(parcalar[s[0]]) == 1
             if baskasi:
                 s[1] = s[1][len(ek) + 2:]
-                s[0] = None if sade(s[0]) in ben and baskasi_var else f"{s[0]}: {ek}"
+                s[0] = None if sade(s[0]) in ben and baskasi_sayisi else f"{s[0]}: {ek}"
                 break
 
 
 def whatsapp_oku(metin, ben, dosya_adi="", kisi=None):
-    satirlar = metin.replace("\r\n", "\n").split("\n")
+    satirlar = _satirlar(metin)
     ilk = next((b for s in satirlar for b in _BICIMLER if b.match(GORUNMEZ.sub("", s))), None)
     if ilk is None:
         raise Hata("Bu dosya WhatsApp dışa aktarımına benzemiyor. Sohbeti 'Medya olmadan' dışa aktarıp .txt dosyasını ver.")
@@ -195,7 +193,7 @@ def whatsapp_oku(metin, ben, dosya_adi="", kisi=None):
             grup = grup or bool(_GRUP.search(sade(temizle(icerik))))
             continue
         satirlar.append([gonderen, m[2], _gun(uclu, sira).replace(hour=saat, minute=dk)])
-    _iki_noktali_ad(satirlar, ben)
+    _iki_noktali_ad(satirlar, ben, grup)
 
     for gonderen, govde, zaman in satirlar:
         ilk_satir, _, kalan = govde.partition("\n")
@@ -248,7 +246,7 @@ def whatsapp_oku(metin, ben, dosya_adi="", kisi=None):
 
 def jsonl_oku(metin):
     kisiler = defaultdict(list)
-    for no, satir in enumerate(metin.splitlines(), 1):
+    for no, satir in enumerate(_satirlar(metin), 1):
         if not satir.strip():
             continue
         try:
@@ -271,9 +269,7 @@ def jsonl_oku(metin):
 # --- Mail ---
 
 class _Html(HTMLParser):
-    """HTML gövdeyi düz metne çevirir; ilk alıntı işaretinden sonraki her satır "> " ile başlar."""
-    _ALINTI = re.compile(r"quote|cite|divrplyfwdmsg|appendonsend|reference-message", re.I)
-
+    """HTML gövdeyi düz metne çevirir; ilk blockquote'tan sonraki her satır "> " ile başlar."""
     def __init__(self):
         super().__init__()
         self.cikti, self.alinti, self.gizli = [], False, 0
@@ -284,10 +280,8 @@ class _Html(HTMLParser):
     def handle_starttag(self, tag, attrs):
         if tag in ("style", "script", "head"):
             self.gizli += 1
-        if tag in ("blockquote", "hr") or any(ad in ("id", "class") and self._ALINTI.search(d or "") for ad, d in attrs):
-            self.alinti = True
-            self._yeni_satir()
-        elif tag in ("br", "p", "div", "tr", "li"):
+        self.alinti = self.alinti or tag == "blockquote"
+        if tag in ("br", "p", "div", "tr", "li", "hr", "blockquote"):
             self._yeni_satir()
 
     def handle_endtag(self, tag):
@@ -301,49 +295,42 @@ class _Html(HTMLParser):
             self.cikti.append(re.sub(r"\s+", " ", data))
 
 
-# Alıntının başladığı satırlar. sade() metinde aranır; sonrası bütünüyle karşınındır.
-# Dili bilinmese de ":" ile biten, içinde mail adresi ya da yıl ve saat geçen satır alıntı başlığıdır.
-_YAZDI = re.compile(r".*\b(?:yazdi|yazmis|wrote|schrieb|ecrit|escribio|scritto|schreef|skrev)\b.{0,120}:"
-                    r"|.*\S@\S.*:|.*\b\d{4}\b.*\d[:.]\d\d.*:")
-_YAZDI_BASI = re.compile(r"(?:on|am|le|el|il|op|den)\s|.*(?:\b\d{4}\b|<\S+@\S+>|\d{1,2}[./]\d{1,2}[./]\d{2})")
-_ILETI = re.compile(
-    r"-{2,}.+-{2,}|-{3,}|[_=*]{5,}"
-    r"|(?:.* )?(?:forwarded|weitergeleitete|iletilen|yonlendirilen) (?:message|nachricht|ileti|mesaj|e-?posta|mail)\b.{0,20}:"
-    r"|[>|].*")
-_BASLIK = re.compile(  # Alıntılanan mailin başlık satırı; tek başına bile sınırdır.
-    r"\*?(?:kimden|kime|bilgi|konu|gonderen|gonderil\w*(?: \w+)?|gonderme \w+|tarih|from|to|cc|subject|sent|date"
-    r"|von|an|betreff|gesendet|datum|de|objet|envoye|expediteur|para|asunto|enviado|van|aan|onderwerp)\*?\s?:.*")
-_BASLIK_SATIRI = re.compile(r"\*?[\w -]{2,30}\*?\s?:.*")
+# Kesin alıntı işaretleri. sade() metinde aranır; işaretten sonrası bütünüyle karşınındır.
+_YAZDI = re.compile(r".*\b(?:yazdi|yazmis|wrote|schrieb|ecrit|escribio)\b[^:,]{0,60}:.*")
+_YAZDI_BASI = re.compile(r"(?:on|am|le|el)\s|.*(?:\b\d{4}\b|<\S+@\S+>|\d{1,2}[./]\d{1,2}[./]\d{2})")
+_ILETI = re.compile(r"-{2,}.*\b(?:message|nachricht|ileti|mesaj|e-?posta|mail)\b.*-{2,}|begin forwarded message:"
+                    r"|(?:iletilen|yonlendirilen) (?:ileti|mesaj|e-?posta) baslangici:")
+_KIMDEN = re.compile(r"\*?(?:kimden|gonderen|from|von|absender|de|expediteur)\*?\s?:.*")
+_BASLIK = re.compile(_KIMDEN.pattern + r"|\*?(?:kime|bilgi|konu|gonderil\w*(?: \w+)?|gonderme \w+|tarih|to|cc|subject|sent|date"
+                     r"|an|betreff|gesendet|datum|objet|envoy.|para|asunto|enviado)\*?\s?:.*")
 _IMZA = re.compile(r"--|(?:iphone|ipad|android|samsung|galaxy|huawei|xiaomi|outlook|yahoo|telefonum)\S*(?: \S+){0,3} gonderildi\.?|sent from my .*|android icin outlook.*|get outlook for .*"
                    r"|bu e-?posta .*(?:gizli|yasal).*|this e-?mail .*confidential.*")
 _KAPANIS = re.compile(r"(?:saygilarimla|saygilar(?:imizla)?|sevgiler(?:imle)?|selamlar|iyi (?:calismalar|gunler|haftalar|aksamlar)"
                       r"(?: dilerim)?|kolay gelsin|(?:best |kind |warm )?regards|sincerely|best)[\s,.!]*")
-_TESEKKUR = re.compile(r"(?:cok )?(?:tesekkur\w*|sagolun|thanks|thank you)(?: eder\w*)?[\s,.!]*")
+_KALIR = re.compile(_KAPANIS.pattern + r"|(?:cok )?(?:tesekkur\w*|sagolun|thanks|thank you)(?: eder\w*)?[\s,.!]*")
 _OTOMATIK_KONU = re.compile(r"(?:otomatik (?:yanit|cevap)|automatic reply|auto(?:matic)?[- ]?(?:reply|response)|out of office"
                             r"|ofis disi|kabul edildi|reddedildi|accepted|declined|tentative|invitation|davet):?.*")
-_ILETI_KONU = re.compile(r"(?:fwd?|ilt|iletilen|wg|tr)\s?:.*")
-_YANIT_KONU = re.compile(r"(?:re|ynt|yan|cvp|aw|sv|antw)\s?(?:\[\d+\])?\s?:.*")
+_YANIT_KONU = re.compile(r"(?:re|ynt|aw|sv|antw|(?P<iletme>fwd?|ilt|wg))\s?(?:\[\d+\])?\s?:.*")
 
 
 def _alinti_basi(satirlar):
-    """Alıntının (ilk satırı, metninin ilk satırı); alıntı yoksa None."""
-    s = [sade(x) for x in satirlar]
-    for i, satir in enumerate(s):
-        geri = i
-        if _YAZDI.fullmatch(satir):  # "On ... / Ad / <adres> wrote:" birkaç satıra bölünebilir.
-            for j in range(i - 1, max(-1, i - 4), -1):
-                if not s[j]:
-                    break
-                if _YAZDI_BASI.match(s[j]):
-                    geri = j
-            return geri, i + 1
-        if _BASLIK.fullmatch(satir) or _ILETI.fullmatch(satir):
-            while _BASLIK.fullmatch(satir) and geri and _BASLIK_SATIRI.fullmatch(s[geri - 1]):
-                geri -= 1
-            son = i if satir.startswith(">") else i + 1
-            while son < len(s) and son > i and s[son] and _BASLIK_SATIRI.fullmatch(s[son]):
-                son += 1
-            return geri, son
+    """Kesin alıntı işaretinin ilk satırı; işaret yoksa None."""
+    dolu = [(i, sade(x)) for i, x in enumerate(satirlar) if x]
+    for k, (i, s) in enumerate(dolu):
+        if s[0] == ">":
+            k -= bool(k and re.fullmatch(r".*[\d@].*:", dolu[k - 1][1]))  # Dili tanınmayan "... Ad <adres>:" satırı
+        elif not _YAZDI.fullmatch(s):
+            blok = list(itertools.takewhile(_BASLIK.fullmatch, (x for _, x in dolu[k:])))
+            if _ILETI.fullmatch(s) or (len(blok) > 1 and any(map(_KIMDEN.fullmatch, blok))):
+                return i
+            continue
+        bas = dolu[k][0]
+        for j in range(bas - 1, max(-1, bas - 4), -1):  # "On ... / Ad / <adres> wrote:" birkaç satıra bölünebilir.
+            if s[0] == ">" and bas == i or not satirlar[j]:
+                break
+            if _YAZDI_BASI.match(sade(satirlar[j])):
+                bas = j
+        return bas
     return None
 
 
@@ -360,25 +347,12 @@ def _imzasiz(satirlar):
     return "\n".join(yeni)
 
 
-def ayikla(govde, asil=""):
-    """Mail gövdesini (yeni yazılan, alıntılanan, alıntı sınırı bulundu mu) diye ayırır; imzayı atar.
-
-    asil: biliniyorsa cevap verilen mailin gövdesi. Onda aynen geçen satır da alıntı başıdır."""
-    satirlar = [temizle(s) for s in govde.replace("\r\n", "\n").split("\n")]
-    sinir = _alinti_basi(satirlar)
-    bitisik = re.sub(r"\s", "", sade(asil))
-    for i, s in enumerate(satirlar[:sinir[0]] if sinir else satirlar):
-        if len(s) >= 15 and re.sub(r"\s", "", sade(s)) in bitisik:
-            sinir = i, i
-            break
-    if not sinir:
-        return _imzasiz(satirlar), "", False
-    alinti = satirlar[sinir[1]:]
-    if any(s.startswith(">") for s in alinti):
-        alinti = [s for s in alinti if s.startswith(">")]
-    alinti = [s.removeprefix(">").strip() for s in alinti]
-    ic = _alinti_basi(alinti)
-    return _imzasiz(satirlar[:sinir[0]]), _imzasiz(alinti[:ic[0]] if ic else alinti), True
+def ayikla(govde):
+    """Mail gövdesinden (kullanıcının yazdığı, kesin alıntı işareti var mı). İmza ve işaretten sonrası atılır."""
+    satirlar = [temizle(s) for s in _satirlar(govde)]
+    bas = _alinti_basi(satirlar)
+    yeni = satirlar if bas is None else "\n".join(satirlar[:bas]).rstrip("\n_-=*").split("\n")
+    return _imzasiz(yeni), bas is not None
 
 
 def _metin_parcalari(m):
@@ -419,6 +393,13 @@ def _otomatik(m):
             or bool(_OTOMATIK_KONU.fullmatch(sade(_baslik(m, "Subject")))))
 
 
+def _kendi_sozu(m):
+    """Maili yazanın kendi sözü. Yanıtta ya da iletmede kesin alıntı işareti yoksa kimin sözü olduğu bilinmez: None."""
+    yeni, isaret = ayikla(_govde(m))
+    yanit = _baslik(m, "In-Reply-To") or _baslik(m, "References") or _YANIT_KONU.fullmatch(sade(_baslik(m, "Subject")).strip())
+    return yeni if isaret or not yanit else None
+
+
 def mail_oku(yol, ben, kisi=None):
     coz = email.message_from_bytes
     if yol.is_dir():
@@ -457,18 +438,14 @@ def mail_oku(yol, ben, kisi=None):
             continue
         if zaman.tzinfo:
             zaman = zaman.astimezone(timezone.utc).replace(tzinfo=None)
-        konu = sade(_baslik(m, "Subject")).strip()
-        yanit_kimligi = _baslik(m, "In-Reply-To").strip()
-        asil = _govde(gelenler[yanit_kimligi]) if yanit_kimligi in gelenler else ""
-        yeni, gelen, sinir = ayikla(_govde(m), asil)
-        iletilen = bool(_ILETI_KONU.fullmatch(konu))
-        yanit = yanit_kimligi or _baslik(m, "References") or _YANIT_KONU.fullmatch(konu)
-        if not sinir and (iletilen or (yanit and len(yeni) > YANIT_SINIR)):
+        yeni = _kendi_sozu(m)
+        if yeni is None:
             atlanan += 1
             continue
-        if asil:
-            gelen = ayikla(asil)[0]
-        kayitlar.append((alicilar, zaman, yeni, None if iletilen else gelen[:GELEN_SINIR] or None, ben_ad, kimlik))
+        asil = gelenler.get(_baslik(m, "In-Reply-To").strip())
+        konu = _YANIT_KONU.fullmatch(sade(_baslik(m, "Subject")).strip())
+        gelen = _kendi_sozu(asil) if asil and not (konu and konu["iletme"]) else None
+        kayitlar.append((alicilar, zaman, yeni, gelen[:GELEN_SINIR] if gelen else None, ben_ad, kimlik))
 
     # "--" ile ayrılmamış otomatik imza: maillerin çoğunda aynı olan son satırlar.
     sayim = Counter(s for _, _, t, *_ in kayitlar for s in set(t.split("\n")[1:]) if s)
@@ -477,8 +454,7 @@ def mail_oku(yol, ben, kisi=None):
     for alicilar, zaman, metin, gelen, ben_ad, kimlik in sorted(kayitlar, key=lambda k: k[1]):
         satirlar = metin.split("\n")
         while len(satirlar) > 1 and (not satirlar[-1] or (
-                sayim[satirlar[-1]] >= esik and not _KAPANIS.fullmatch(sade(satirlar[-1]))
-                and not _TESEKKUR.fullmatch(sade(satirlar[-1])))):
+                sayim[satirlar[-1]] >= esik and not _KALIR.fullmatch(sade(satirlar[-1])))):
             satirlar.pop()
         metin = "\n".join(satirlar).strip()
         if not _alinir(metin) or not alicilar:
@@ -492,5 +468,5 @@ def mail_oku(yol, ben, kisi=None):
         if y.ad == adres and ad != adres:
             y.ad = ad
         y.mesajlar.append((zaman, metin, gelen, True, ben_ad, kimlik))
-    uyari = [f"{atlanan} mail atlandı: karşının sözü ile seninki güvenle ayrılamadı."] if atlanan else []
+    uyari = [f"{atlanan} yanıt ya da iletme maili atlandı: içinde alıntının başladığı yer işaretli değil, karşının sözü seninkine karışırdı."] if atlanan else []
     return list(kisiler.values()), uyari

@@ -85,24 +85,39 @@ def _kimlik(zaman, metin):
     return hashlib.sha256(f"{zaman.year} {gun_ay} {zaman:%H:%M} {anahtar(metin)}".encode()).hexdigest()
 
 
-def _duzeltilenler(db, kid):
-    """Düzeltme olarak zaten kayıtlı metinler: [(zaman, {bütün metin ve satırları})]."""
-    return [(datetime.fromisoformat(r["zaman"]), {anahtar(s) for s in [r["metin"], *r["metin"].split("\n")]})
-            for r in db.execute("SELECT zaman, metin FROM mesaj WHERE kisi_id=? AND duzeltme", (kid,))]
+def _duzeltmeye_denk(mesajlar, duzeltmeler):
+    """Düzeltmelerin dosyadaki karşılığı olan mesaj sıraları; düzeltme başına aynı gelene yazılmış tek gönderim.
+    İkisi de (zaman, metin, gelen) listesi. Düzeltme satır satır ayrı mesaj olarak gönderilmiş olabilir."""
+    denk = set()
+    metinler = [anahtar(m[1]) for m in mesajlar]
+    for zaman, son, gelen in duzeltmeler:
+        for parca in ([anahtar(son)], [anahtar(s) for s in son.split("\n") if s.strip()]):
+            i = next((i for i, (z, _, g) in enumerate(mesajlar) if metinler[i:i + len(parca)] == parca and i not in denk
+                      and abs(z - zaman) <= DUZELTME_SURESI and (not gelen or anahtar(g or "").endswith(anahtar(gelen)))), None)
+            if i is not None:
+                denk.update(range(i, i + len(parca)))
+                break
+    return denk
+
+
+def _kayitli(db, kid, duzeltme):
+    return [(r["id"], datetime.fromisoformat(r["zaman"]), r["metin"], r["gelen"]) for r in db.execute(
+        "SELECT * FROM mesaj WHERE kisi_id=? AND duzeltme=? ORDER BY zaman, id", (kid, duzeltme))]
 
 
 def yukle(db, yazisma):
     """Mesajları ekler. Aynı mesaj ikinci kez gelirse atlanır. Dönüş: (kişi, yeni, eski)."""
     kid = kisi_ac(db, yazisma.ad, yazisma.adres, yazisma.grup)
     say = "SELECT COUNT(*) FROM mesaj WHERE kisi_id=?"
-    once, gorulen, duzeltilen = db.execute(say, (kid,)).fetchone()[0], {}, _duzeltilenler(db, kid)
-    for zaman, metin, gelen, bas, ben, kimlik in yazisma.mesajlar:
-        if any(anahtar(metin) in metinler and abs(zaman - z) <= DUZELTME_SURESI for z, metinler in duzeltilen):
-            continue
+    once, gorulen = db.execute(say, (kid,)).fetchone()[0], {}
+    denk = _duzeltmeye_denk([m[:3] for m in yazisma.mesajlar], [k[1:] for k in _kayitli(db, kid, 1)])
+    for i, (zaman, metin, gelen, bas, ben, kimlik) in enumerate(yazisma.mesajlar):
         if kimlik is None:
             kimlik = _kimlik(zaman, metin)
             gorulen[kimlik] = gorulen.get(kimlik, 0) + 1  # aynı dakikada iki kez "tamam"
             kimlik += f"-{gorulen[kimlik]}"
+        if i in denk:
+            continue
         # Aynı mesaj yeniden gelirse yalnız eksiği tamamlanır: eşi ve belirsiz okunmuş tarihi.
         db.execute("INSERT INTO mesaj(kisi_id,kanal,zaman,metin,gelen,bas,ben,kimlik) VALUES(?,?,?,?,?,?,?,?) "
                    "ON CONFLICT DO UPDATE SET gelen=COALESCE(gelen, excluded.gelen), bas=MAX(bas, excluded.bas)"
@@ -114,18 +129,15 @@ def yukle(db, yazisma):
 
 
 def duzelt(db, kid, gelen, son, kanal):
-    """Gönderilen son hâli ekler; aynı metin yakında yüklenmişse o satırı düzeltme sayar. Zaten kayıtlıysa False."""
-    simdi = datetime.now()
-    ayni = [r for r in db.execute("SELECT * FROM mesaj WHERE kisi_id=? ORDER BY id DESC", (kid,))
-            if anahtar(r["metin"]) == anahtar(son) and simdi - datetime.fromisoformat(r["zaman"]) <= DUZELTME_SURESI]
-    if any(r["duzeltme"] and r["gelen"] == gelen for r in ayni):
+    """Gönderilen son hâli ekler; yakında yüklenmiş karşılığının yerini alır. Zaten kayıtlıysa False."""
+    if any((m, g) == (son, gelen) for _, _, m, g in _kayitli(db, kid, 1)):
         return False
-    yuklenen = next((r for r in ayni if not r["duzeltme"]), None)
-    if yuklenen:
-        db.execute("UPDATE mesaj SET duzeltme=1, bas=1, gelen=COALESCE(?, gelen) WHERE id=?", (gelen, yuklenen["id"]))
-    else:
-        db.execute("INSERT INTO mesaj(kisi_id,kanal,zaman,metin,gelen,bas,ben,duzeltme) VALUES(?,?,?,?,?,1,'',1)",
-                   (kid, kanal, simdi.isoformat(timespec="seconds"), son, gelen))
+    simdi, yuklenen = datetime.now(), _kayitli(db, kid, 0)
+    for i in sorted(_duzeltmeye_denk([y[1:] for y in yuklenen], [(simdi, son, gelen)])):
+        gelen = gelen or yuklenen[i][3]
+        db.execute("DELETE FROM mesaj WHERE id=?", (yuklenen[i][0],))
+    db.execute("INSERT INTO mesaj(kisi_id,kanal,zaman,metin,gelen,bas,ben,duzeltme) VALUES(?,?,?,?,?,1,'',1)",
+               (kid, kanal, simdi.isoformat(timespec="seconds"), son, gelen))
     return True
 
 
@@ -179,9 +191,10 @@ def unut(db, ad):
     takma = [t[0] for t in db.execute("SELECT anahtar FROM takma WHERE kisi_id=?", (r["id"],))]
     _kisi_sil(db, r["id"])
     if not r["grup"]:
-        adlar = {t for t in takma if "@" in t}.union(*(ad_parcalari(t) for t in takma if "@" not in t))
+        tam = {t for t in takma if "@" in t or " " in t}
+        tek = set().union(*(ad_parcalari(t) for t in takma if "@" not in t))
         for m in db.execute("SELECT id, metin, gelen FROM mesaj").fetchall():
-            yeni = adlari_maskele(m["metin"], adlar), m["gelen"] and adlari_maskele(m["gelen"], adlar)
+            yeni = tuple(s and adlari_maskele(adlari_maskele(s, tam), tek, yalniz_buyuk=True) for s in (m["metin"], m["gelen"]))
             if yeni != (m["metin"], m["gelen"]):
                 db.execute("UPDATE mesaj SET metin=?, gelen=? WHERE id=?", (*yeni, m["id"]))
     _bosalt(db)
