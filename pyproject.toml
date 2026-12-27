@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "yansi"
+version = "0.1.0"
+description = "Ajanın senin deyişinle, karşındakine göre yazması için yerel üslup paketi"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+authors = [{name = "Faris Kaya"}]
+
+[project.scripts]
+yansi = "yansi.komut:main"
+
+[tool.setuptools]
+packages = ["yansi"]
