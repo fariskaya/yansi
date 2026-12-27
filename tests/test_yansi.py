@@ -20,7 +20,7 @@ BEN = {"deniz arda", "deniz@ornek.com"}
 
 
 def wp(metin, ad="", kisi=None):
-    return whatsapp_oku(metin, BEN, ad, kisi)[0]
+    return whatsapp_oku(metin, BEN, ad, kisi)[0][0]
 
 
 def yazilar(y):
@@ -43,7 +43,7 @@ class WhatsApp(unittest.TestCase):
         }.items():
             with self.subTest(ad):
                 y = wp("\r\n".join(satirlar))
-                self.assertEqual((y.ad, y.mesajlar), ("Tuna Usta", beklenen))
+                self.assertEqual((y.ad, [m[:4] for m in y.mesajlar]), ("Tuna Usta", beklenen))
 
     def test_gece_yarisi_12_saat(self):
         y = wp("3/25/26, 12:05 AM - Tuna: a\n3/25/26, 12:06 AM - Deniz Arda: b\n3/25/26, 12:07 PM - Deniz Arda: c")
@@ -55,9 +55,45 @@ class WhatsApp(unittest.TestCase):
         self.assertEqual(y.mesajlar[-1][0], datetime(2026, 3, 1, 10))
 
     def test_cok_satir_ve_icerideki_tarih(self):
-        y = wp("25.03.2026 14:05 - Deniz Arda: liste:\n- masa\n\n25.03.2026 teslim\n[25.03.2026 10:00:00] Ali: kopya\n"
+        y = wp("25.03.2026 14:05 - Deniz Arda: liste:\n- masa\n\n25.03.2026 teslim\n25.03.2026 14:06 - Tuna: tamam")
+        self.assertEqual(yazilar(y), ["liste:\n- masa\n\n25.03.2026 teslim"])
+
+    def test_yapistirilan_konusma_benden_sayilmaz(self):
+        y = wp("25.03.2026 14:05 - Deniz Arda: bak ne yazmış\n[25.03.2026 10:00:00] Ali: kopya\n"
+               "25.03.2026 14:05 - Deniz Arda: 12.03.2025, 11:22 - Ali: kopya\n25.03.2026 14:06 - Deniz Arda: gördün mü\n"
                "25.03.2026 14:06 - Tuna: tamam")
-        self.assertEqual(yazilar(y), ["liste:\n- masa\n\n25.03.2026 teslim\n[25.03.2026 10:00:00] Ali: kopya"])
+        self.assertEqual(yazilar(y), ["gördün mü"])
+
+    def test_tilde_hicbir_zaman_ben_degildir(self):
+        y = wp("25.03.2026 14:05 - ~ Deniz Arda: başkasının sözü\n25.03.2026 14:05 - ~\u202fDeniz Arda: bu da\n"
+               "25.03.2026 14:06 - Bora: ben\n25.03.2026 14:07 - Deniz Arda: ben de")
+        self.assertTrue(y.grup)
+        self.assertEqual(yazilar(y), ["ben de"])
+        self.assertEqual(wp("25.03.2026 14:05 - ~ Tuna: a\n25.03.2026 14:06 - Deniz Arda: b").ad, "Tuna")
+
+    def test_iki_noktali_ad(self):
+        y = wp("25.03.2026 14:05 - Kargo: Şube: geldi\n25.03.2026 14:06 - Kargo: Şube: <Medya dahil edilmedi>\n25.03.2026 14:07 - Deniz Arda: tamam")
+        self.assertEqual((y.ad, y.mesajlar[0][2]), ("Kargo: Şube", "geldi\n[medya]"))
+        # Karşıdakinin adı benimkiyle başlıyor: onun sözü benden sayılmasın.
+        y = wp("25.03.2026 14:05 - Deniz Arda: iş: rapor nerede\n25.03.2026 14:06 - Deniz Arda: yolladım")
+        self.assertEqual((y.ad, yazilar(y)), ("Deniz Arda: iş", ["yolladım"]))
+        y = wp("25.03.2026 14:05 - Deniz Arda: iş: rapor nerede\n25.03.2026 14:06 - Deniz Arda: iş: acil\n"
+               "25.03.2026 14:06 - Bora: a\n25.03.2026 14:07 - Deniz Arda: yolladım")
+        self.assertEqual(yazilar(y), ["yolladım"])
+        self.assertEqual(yazilar(wp("25.03.2026 14:05 - Bora: a\n25.03.2026 14:06 - Deniz Arda: not: süt al")), ["not: süt al"])
+
+    def test_yalniz_baglanti_ya_da_numara_olan_mesaj_alinmaz(self):
+        y = wp("25.03.2026 14:05 - Tuna: a\n25.03.2026 14:06 - Deniz Arda: https://ornek.com/a\nhttps://ornek.com/b\n"
+               "25.03.2026 14:06 - Deniz Arda: 0500 000 00 00\n25.03.2026 14:07 - Deniz Arda: 👍\n25.03.2026 14:08 - Deniz Arda: şuna bak https://ornek.com")
+        self.assertEqual(yazilar(y), ["👍", "şuna bak https://ornek.com"])
+
+    def test_gecersiz_saat_ve_belirsiz_tarih(self):
+        with self.assertRaisesRegex(Hata, "2. satır"):
+            wp("25.03.2026 14:05 - Tuna: a\n25.03.2026 24:08 - Deniz Arda: gizli")
+        belirsiz = "3/5/26, 14:05 - Tuna: a\n3/5/26, 14:06 - Deniz Arda: b"
+        self.assertIn("gün-ay", whatsapp_oku(belirsiz, BEN)[1][0])
+        self.assertEqual(whatsapp_oku(belirsiz.replace("/", "."), BEN)[1], [])
+        self.assertEqual(whatsapp_oku(belirsiz + "\n3/25/26, 14:06 - Deniz Arda: c", BEN)[1], [])
 
     def test_yazilmamis_satirlar_ayiklanir(self):
         b = "25.03.2026 14:05 - Deniz Arda: "
@@ -66,7 +102,8 @@ class WhatsApp(unittest.TestCase):
             b + "<Medya dahil edilmedi>", b + "<Media omitted>", b + "Bu mesajı sildiniz", b + "You deleted this message",
             b + "\u200eIMG-20260325-WA0001.jpg (dosya ekli)\nmasanın son hâli", b + "PTT-1.opus (file attached)",
             b + "yarın gelirim <Bu mesaj düzenlendi>", b + "ok <This message was edited>", b + "null",
-            b + "konum: https://maps.ornek.com/?q=1,2", b + "Medya dahil edilmedi mi sende de?", b + "bu mesaj silindi sandım",
+            b + "konum: https://maps.ornek.com/?q=1,2", b + "Konum: Çınar Parkı", b + "EVENT: Toplantı", b + "ETKİNLİK: Toplantı",
+            b + "<View once voice message omitted>", b + "sesli mesaj dahil edilmedi", b + "<Tek seferlik fotoğraf>", b + "Medya dahil edilmedi mi sende de?", b + "bu mesaj silindi sandım",
             "25.03.2026 14:06 - Tuna: olur"]))
         self.assertEqual(yazilar(y), ["masanın son hâli", "yarın gelirim", "ok", "Medya dahil edilmedi mi sende de?",
                                       "bu mesaj silindi sandım"])
@@ -79,7 +116,7 @@ class WhatsApp(unittest.TestCase):
                "[25.03.2026 14:04:00] Deniz Arda: \u200eBu mesajı sildiniz.\n"
                "[25.03.2026 14:05:00] Deniz Arda: tamam \u200e<This message was edited>")
         self.assertFalse(y.grup)
-        self.assertEqual([m[1:] for m in y.mesajlar],
+        self.assertEqual([m[1:4] for m in y.mesajlar],
                          [("çok güzel", "[medya]", True), ("şuna bak", None, False), ("tamam", None, False)])
 
     def test_grup_es_uretmez(self):
@@ -99,11 +136,11 @@ class WhatsApp(unittest.TestCase):
     def test_es_yalniz_24_saat_icinde_ve_ilk_mesajda(self):
         y = wp("25.03.2026 14:05 - Tuna: bir\n25.03.2026 14:06 - Tuna: iki\n25.03.2026 14:07 - Deniz Arda: a\n"
                "25.03.2026 14:08 - Deniz Arda: b\n25.03.2026 15:00 - Tuna: üç\n27.03.2026 15:01 - Deniz Arda: c")
-        self.assertEqual([m[2:] for m in y.mesajlar], [("bir\niki", True), (None, False), (None, True)])
+        self.assertEqual([m[2:4] for m in y.mesajlar], [("bir\niki", True), (None, False), (None, True)])
 
     def test_gunler_sonra_yazilan_ayri_mesajdir(self):
         y = wp("25.03.2026 14:05 - Tuna: mat mı\n25.03.2026 14:07 - Deniz Arda: mat\n27.03.2026 14:08 - Deniz Arda: ne durumda")
-        self.assertEqual([m[1:] for m in y.mesajlar], [("mat", "mat mı", True), ("ne durumda", None, True)])
+        self.assertEqual([m[1:4] for m in y.mesajlar], [("mat", "mat mı", True), ("ne durumda", None, True)])
 
     def test_ad_dosya_adindan(self):
         for dosya in ("WhatsApp Sohbeti - Tuna Işık", "WhatsApp Chat with Tuna Işık", "Tuna Işık ile WhatsApp Sohbeti"):
@@ -131,12 +168,12 @@ class Mail(unittest.TestCase):
         with tempfile.TemporaryDirectory() as k:
             for i, m in enumerate(mailler):
                 (Path(k) / f"{i}.eml").write_bytes(m.as_bytes())
-            klasor = mail_oku(Path(k), BEN)
+            klasor, self.uyari = mail_oku(Path(k), BEN)
             kutu = mailbox.mbox(Path(k) / "g.mbox")
             for m in mailler:
                 kutu.add(m)
             kutu.close()
-            self.assertEqual(klasor, mail_oku(Path(k) / "g.mbox", BEN))
+            self.assertEqual(klasor, mail_oku(Path(k) / "g.mbox", BEN)[0])
             return klasor
 
     def test_alinti_imza_ayiklanir(self):
@@ -165,10 +202,52 @@ class Mail(unittest.TestCase):
                   "Size şunu yazdım: masa hazır."):
             self.assertEqual(ayikla(g)[0], g)
 
-    def test_araya_yazilan_cevap_kalir(self):
-        g, a = ayikla("24.03.2026 10:00 tarihinde Defne yazdı:\n> Ne zaman biter?\nHaftaya biter hocam.\n> Kaynakça tamam mı?\nTamam.")
-        self.assertEqual(g, "Haftaya biter hocam.\nTamam.")
-        self.assertIn("Kaynakça", a)
+    def test_alinti_sinirindan_sonrasi_benden_sayilmaz(self):
+        for ad, kuyruk in {
+            "işaretsiz metin sonra >": "On Tue, Mar 24, 2026 Defne wrote:\nbaşkasının sözü\n> eski",
+            "sarılmış >": "> uzun satır\nbaşkasının sözü devamı\n> eski",
+            "araya cevap": "24.03.2026 10:00 tarihinde Defne yazdı:\n> Ne zaman?\nbaşkasının sözü",
+            "gönderme tarihi": "Kimden: Defne\nGönderme Tarihi: 24 Mart 2026\n\nbaşkasının sözü",
+            "gönderilme tarihi": "Gönderen: Defne\nGönderilme Tarihi: 24 Mart 2026\n\nbaşkasının sözü",
+            "bilinmeyen kimden": "Absender: Defne\nGönderilme Tarihi: 24 Mart 2026\n\nbaşkasının sözü",
+            "tarih parantezde": "Defne Hoca <defne@okul.example> şunları yazdı (24 Mar 2026 10:00):\nbaşkasının sözü",
+            "üç satır": "On Tue, Mar 24, 2026 at 10:00 AM\nDefne Hoca\n<defne@okul.example> wrote:\nbaşkasının sözü",
+            "almanca": "Am 24.03.2026 um 10:00 schrieb Defne Hoca <defne@okul.example>:\nbaşkasının sözü",
+            "almanca outlook": "Von: Defne\nGesendet: Dienstag, 24. März 2026\nBetreff: Tez\n\nbaşkasının sözü",
+            "ursprüngliche": "-----Ursprüngliche Nachricht-----\nbaşkasının sözü",
+            "fransızca": "De : Defne\nEnvoyé : mardi 24 mars\nbaşkasının sözü",
+            "kime önce": "Kime: Deniz\nKimden: Defne\nbaşkasının sözü",
+            "tanınmayan dil": "24.3.2026 kl. 10.00 kirjoitti Defne <defne@okul.example>:\nbaşkasının sözü",
+            "yazmış": "Defne Hoca yazmış:\nbaşkasının sözü",
+            "apple": "İletilen ileti başlangıcı:\n\nbaşkasının sözü",
+        }.items():
+            with self.subTest(ad):
+                self.assertEqual(ayikla("Olur hocam.\n" + kuyruk)[0], "Olur hocam.")
+                self.assertEqual(ayikla("Olur hocam.\n\n" + kuyruk)[0], "Olur hocam.")
+
+    def test_siniri_bulunamayan_yanit_atlanir_ve_soylenir(self):
+        uzun = "Olur hocam.\n\n" + "başkasının işaretsiz sözü " * 20
+        k = self.oku(mail(uzun, konu="Re: Tez"), mail(uzun, konu="YNT: Tez"), mail(uzun, References="<9@o>"), mail("Olur hocam.", konu="Re: Tez"))
+        self.assertEqual(yazilar(k[0]), ["Olur hocam."])
+        self.assertIn("3 mail", self.uyari[0])
+        self.assertEqual(len(yazilar(self.oku(mail(uzun, konu="Yeni konu"))[0])), 1)
+
+    def test_kisa_isaretsiz_alinti_asil_mailden_taninir(self):
+        k = self.oku(mail("Kaynakça eksik, tamamlar mısınız?", kimden="defne@okul.example", kime="deniz@ornek.com", Message_ID="<1@o>"),
+                     mail("Tamamladım hocam.\n\nKaynakça eksik, tamamlar\nmısınız?", In_Reply_To="<1@o>", Message_ID="<2@o>"))
+        self.assertEqual([m[1:3] for m in k[0].mesajlar], [("Tamamladım hocam.", "Kaynakça eksik, tamamlar mısınız?")])
+
+    def test_html_alintidan_sonrasi_ve_metin_eki(self):
+        for h in ("<p>Olur hocam.</p><blockquote>eski</blockquote><p>başkasının sözü</p>",
+                  '<div>Olur hocam.</div><div class="gmail_quote">Defne:<br>başkasının sözü</div>',
+                  '<div>Olur hocam.</div><div id="divRplyFwdMsg"><b>Absender:</b> Defne</div><div>başkasının sözü</div>',
+                  "<div>Olur hocam.</div><hr><div>başkasının sözü</div>"):
+            self.assertEqual(yazilar(self.oku(mail(h, html=True))[0]), ["Olur hocam."])
+        m = mail("<p>Olur hocam.</p>", html=True)
+        m.add_attachment("başkasının notu", disposition="inline", filename="not.txt")
+        ic = mail("başkasının maili", kimden="bora@ornek.com")
+        m.add_attachment(ic)
+        self.assertEqual(yazilar(self.oku(m)[0]), ["Olur hocam."])
 
     def test_otomatik_ve_iletilen(self):
         kalan = self.oku(
@@ -202,13 +281,13 @@ class Mail(unittest.TestCase):
             (Path(k) / "a.eml").write_bytes(iyi)
             (Path(k) / "b.eml").write_bytes(b"From: deniz@ornek.com\nTo: <<bozuk\nDate: ???\nMessage-ID: <\nSubject: =?x?q?\n\nmerhaba")
             (Path(k) / "c.eml").write_bytes(iyi.replace(b'charset="utf-8"', b'charset="olmayan"'))
-            self.assertEqual(sum(len(y.mesajlar) for y in mail_oku(Path(k), BEN)), 2)
+            self.assertEqual(sum(len(y.mesajlar) for y in mail_oku(Path(k), BEN)[0]), 2)
 
 
 class Jsonl(unittest.TestCase):
     def test_sira_ve_hata(self):
         s = '{"kisi":"Bora","benden":%s,"zaman":"%s","metin":"%s"}'
-        y, = jsonl_oku("\n".join([s % ("true", "2026-03-01T10:05:00Z", "geldim"), s % ("false", "2026-03-01T10:00", "nerdesin")]))
+        (y,), _ = jsonl_oku("\n".join([s % ("true", "2026-03-01T10:05:00Z", "geldim"), s % ("false", "2026-03-01T10:00", "nerdesin")]))
         self.assertEqual(y.mesajlar[0][1:3], ("geldim", "nerdesin"))
         for bozuk in ('{"kisi":"Bora"}', "gizli söz", s % ('"false"', "2026-03-01", "gizli söz"), s % ("true", "dün", "gizli söz")):
             with self.assertRaises(Hata) as h:
@@ -225,11 +304,12 @@ class Metin(unittest.TestCase):
 
     def test_hitap(self):
         for metin, beklenen in {
-            "Hocam merhaba, ekte": {"hocam", "merhaba"}, "tamam ABİ": {"abi"}, "sağ ol abicim": {"abicim"},
-            "Merhaba Defne Hanım,\nekte": {"merhaba", "hanım"}, "canım, yarın gel": {"canım"}, "tamam usta": {"usta"},
-            "KANKA geldin mi": {"kanka"}, "olur ustam": {"ustam"}, "Merhaba Selim Bey": {"merhaba", "bey"},
+            "Hocam merhaba, ekte": {"hocam"}, "tamam ABİ": {"abi"}, "sağ ol abicim": {"abicim"}, "günaydın": set(),
+            "Merhaba Defne Hanım,\nekte": {"hanım"}, "canım, yarın gel": {"canım"}, "tamam usta": {"usta"}, "teşekkürler": set(),
+            "KANKA geldin mi": {"kanka"}, "olur ustam": {"ustam"}, "Merhaba Selim Bey": {"bey"}, "Sayın Defne Hanım,": {"sayın", "hanım"},
+            "ya kanka dün ne oldu": {"kanka"}, "yok kankaaa gelmem": {"kanka"}, "geliyorum knk bekle": {"knk"}, "bro nerdesin": {"bro"},
             # En yakın yanlışlar: hitap değil, söz edilen kişi ya da başka anlam.
-            "hocama sordum": set(), "abime söyledim": set(), "canım sıkıldı": set(), "annem geldi": set(),
+            "hocama sordum": set(), "abime söyledim": set(), "canım sıkıldı": set(), "kankamla gittik": set(), "annem geldi": set(),
             "Selin Hanım aradı": set(), "usta geldi mi": set(), "hala gelmedi": set(), "Hocam'a sor": set(),
             "Tuna Bora Defne": set(), "bugün hocam yoktu orada": set(),
         }.items():
@@ -254,6 +334,12 @@ class Metin(unittest.TestCase):
             "https://ornek.com/a?b=1.": "[bağlantı].", "www.ornek.com": "[bağlantı]", "ornek.com.tr de var": "[bağlantı] de var",
             "deniz@ornek.com'a at": "[mail]'a at", "takip no KRG1234567": "takip no [numara]", "kart 4000 0000 0000 0000": "kart [numara]",
             "adres Çınar Mah. 5. Sok. No:12 D:3 Kadıköy/İstanbul": "adres [adres]", "Çınar Caddesi üstünde": "[adres] üstünde",
+            "saat üçte gel": "saat [saat] gel", "saat dokuz buçukta": "saat [saat]", "15 Şub olsun": "[tarih] olsun", "3 Ara 2026": "[tarih]",
+            "on beş bin olur": "[tutar] olur", "2 milyon verdi": "[tutar] verdi", "Gül Sokak 12/4": "[adres]", "gül sokak 12/4": "[adres]",
+            "Çınar Mah. Gül Sok. 12": "[adres]", "0500 00 00 000": "[telefon]", "500 00 00 000": "[telefon]", "34 ABC 123 geldi": "[plaka] geldi",
+            "06abc12": "[plaka]", "34 abc 123": "[plaka]", "@tunausta yazdı": "[kullanıcı] yazdı", "şifre 4821": "şifre [şifre]", "kodu: 4821 gir": "kodu: [şifre] gir",
+            "parola=kedicik": "parola=[şifre]", "4821 kodu ile": "[şifre] kodu ile", "00 0000 0000 0000 0000 0000 00": "[iban]",
+            "000000000000000000000000": "[iban]",
             "ÇINAR MAHALLESİ NO 4": "[adres]", "No:5 Kat:2 Daire:7": "[adres]",
         }.items():
             with self.subTest(metin):
@@ -263,7 +349,9 @@ class Metin(unittest.TestCase):
         for metin in ("2 kişi geliyoruz", "3 sandalye 1 masa", "2 saat sürer", "3.5 metre", "180'e 90", "5 bin adım attım",
                       "10'da 1", "2 buçuk metre", "ara sokak karanlık", "fişi prize sok", "bizim mahalle güzel", "2. kat boyası",
                       "pazara gidiyorum", "lira değer kaybetti", "geldim.sonra gittim", "%20 fazla", "16:9 ekran", "bin kere söyledim",
-                      "saat 2 tane aldım", "1. bölüm bitti", "ve/veya", "No problem"):
+                      "saat 2 tane aldım", "1. bölüm bitti", "ve/veya", "No problem",
+                      "Cuma abi geldi", "2 bin parça", "masa no 5 kat 2", "10 ve 20 olsun", "20 x 30", "saat bir türlü geçmedi", "kod 2 satır",
+                      "5 ara verdik", "iki bin kişi", "15 gün 20 gece", "20 li 30", "15 yaş 40", "sokak 12 metre"):
             with self.subTest(metin):
                 self.assertEqual(maskele(metin), metin)
 
@@ -284,6 +372,10 @@ class Komut(unittest.TestCase):
 
     def paket(self, *arg, **k):
         return json.loads(self.y("hazirla", *arg, "--json", **k))
+
+    def girdi(self, **k):
+        (self.k / "girdi.json").write_text(json.dumps(k), encoding="utf-8")  # ascii kaçışlı: yarım emoji de yazılabilir
+        return "--girdi", str(self.k / "girdi.json")
 
     def jsonl(self, kayitlar, ad="m.jsonl"):
         (self.k / ad).write_text("\n".join(json.dumps(dict(zip(("kisi", "benden", "zaman", "metin"), r)), ensure_ascii=False)
@@ -314,7 +406,7 @@ class Komut(unittest.TestCase):
 
     def test_benzer_ornek_once_ve_girdiden(self):
         self.ornek()
-        p = self.paket("--kisi", "tuna", "--gelen", "-", girdi="vernikler MAT mı olsun $(echo x) `ls` \"tırnak\"")
+        p = self.paket(*self.girdi(kisi="tuna", gelen="vernikler MAT mı olsun $(echo x) `ls` \"tırnak\"\nYANSI_SON\n==="))
         self.assertIn("mat olsun", p["ornekler"][0]["cevap"])
 
     def test_cift_yukleme_ve_ust_uste_binen_dosya(self):
@@ -343,7 +435,7 @@ class Komut(unittest.TestCase):
     def test_baskasina_kullanilan_hitap_tasinmaz(self):
         self.ornek()
         self.y("ogren", "ornek/mesajlar.jsonl")
-        self.assertEqual(self.paket("--kisi", "Defne Hoca")["aliskanlik"]["hitap"], ["hocam", "merhaba"])
+        self.assertEqual(self.paket("--kisi", "Defne Hoca")["aliskanlik"]["hitap"], ["hocam"])
         self.assertEqual(self.paket("--kisi", "Kargo Destek")["aliskanlik"]["hitap"], [])
         p = self.paket("--kisi", "Defne Hoca", "--gelen", "ne zaman biter")
         self.assertIn("hocam", p["ornekler"][0]["cevap"].lower())
@@ -361,11 +453,24 @@ class Komut(unittest.TestCase):
         self.assertIn("kayıtlı değil", self.paket("--kisi", "Yok Biri")["uyari"][0])
         self.y("profil", "Yok Biri", kod=1)
 
-    def test_baskasinin_adi_odunc_ornekte_gizlenir(self):
-        self.jsonl(self.konusma("Bora", 2) + self.konusma("Ege", 20, "Ege'ye selam {i}, 0500 000 00 00"))
-        duz = json.dumps(self.paket("--kisi", "Bora")["ornekler"], ensure_ascii=False)
-        self.assertNotIn("Ege", duz)
-        self.assertIn("[kişi]'ye selam", duz)
+    def test_odunc_ornek_yalniz_onayli_kumeden_ve_gelensiz(self):
+        k = []
+        for i in range(20):
+            k += [("Ege", False, f"2026-03-01T10:{i:02}", f"sır soru {i}"), ("Ege", True, f"2026-03-01T10:{i:02}", f"Selim'e selam, boraya da {i} kanka")]
+        self.jsonl(k + self.konusma("Bora", 2, "kanka geldim {i}") + self.konusma("Selim", 1))
+        def ornekler():
+            return json.dumps(self.paket("--kisi", "Bora", "--gelen", "sır soru")["ornekler"], ensure_ascii=False)
+        p = self.paket("--kisi", "Bora")
+        self.assertEqual((p["kaynak"], p["kume_onayli"], p["sinirlar"]["mesaj_sayisi"]), ("kume", False, 22))
+        self.assertNotIn("selam", ornekler())  # iki taraf da tahmin
+        self.assertIn("geldim", ornekler())
+        self.y("kume", "Bora", "arkadaş")
+        self.assertNotIn("selam", ornekler())  # ödünç veren hâlâ tahmin
+        self.y("kume", "Ege", "arkadaş")
+        self.assertIn("[kişi]'e selam, [kişi] da", ornekler())
+        self.assertNotIn("sır", ornekler())
+        self.assertEqual(self.paket("--kisi", "Selim")["ornekler"], [{"gelen": None, "cevap": "iş tamam 0"}])  # genel profil
+        self.assertEqual(self.paket("--kisi", "Yok Biri")["ornekler"], [])
 
     def test_uzun_ornekte_numara_yarim_kalmaz(self):
         self.jsonl([("Bora", True, "2026-03-01T10:00", "a" * 791 + " 0500 000 00 00")])
@@ -382,11 +487,97 @@ class Komut(unittest.TestCase):
 
     def test_duzelt_one_cikar(self):
         self.ornek()
-        girdi = "Cila mat mı atılsın\n===\nmat olsun ustam, güzel durur"
-        self.y("duzelt", "--kisi", "Tuna Usta", "--gelen", "-", "--son", "-", girdi=girdi)
-        self.assertIn("zaten", self.y("duzelt", "--kisi", "Tuna Usta", "--gelen", "-", "--son", "-", girdi=girdi))
-        self.assertEqual(self.paket("--kisi", "Tuna Usta", "--gelen", "cila mat mı olsun")["ornekler"][0]["cevap"], "mat olsun ustam, güzel durur")
-        self.assertEqual(self.y("duzelt", "--kisi", "Tuna Usta", "--gelen", "-", "--son", "-", girdi="ayraç yok", kod=1).count("==="), 1)
+        g = self.girdi(kisi="Tuna Usta", gelen="Cila mat mı atılsın\n===\nsatır", son="mat olsun ustam, güzel durur")
+        self.y("duzelt", *g)
+        self.assertIn("zaten", self.y("duzelt", *g))
+        self.assertEqual(self.paket("--kisi", "Tuna Usta", "--gelen", "cila mat mı olsun")["ornekler"][0],
+                         {"gelen": "Cila mat mı atılsın\n===\nsatır", "cevap": "mat olsun ustam, güzel durur"})
+        self.assertIn("son", self.y("duzelt", "--kisi", "Tuna Usta", kod=1))
+
+    def test_girdi_hatalari(self):
+        self.ornek()
+        (self.k / "b.json").write_text("gizli söz", encoding="utf-8")
+        self.assertNotIn("gizli", self.y("hazirla", "--girdi", str(self.k / "b.json"), kod=1))
+        self.y("hazirla", *self.girdi(kisi=5), kod=1)
+        self.y("hazirla", *self.girdi(gelen="a"), kod=1)
+        self.y("hazirla", "--girdi", str(self.k / "yok.json"), kod=1)
+        self.y("kume", *self.girdi(kisi="Tuna $(x) Usta", kume="iş"), kod=1)
+        self.assertIn("onaylı", self.y("kume", *self.girdi(kisi="Tuna Usta", kume="müşteri")))
+
+    def test_duzelt_ve_yukleme_ciftlemez(self):
+        simdi = datetime.now().strftime("%Y-%m-%dT%H:%M")
+        self.y("duzelt", "--kisi", "Bora", "--gelen", "geliyor musun", "--son", "Geliyorum.\nyoldayım")
+        self.jsonl([("Bora", True, simdi, "geliyorum."), ("Bora", True, simdi, "yoldayım"), ("Bora", True, simdi, "bekle")])
+        self.assertIn("     2  Bora", self.y("kisiler"))
+        self.y("duzelt", "--kisi", "Bora", "--gelen", "ne yapayım", "--son", "bekle")
+        self.assertIn("     2  Bora", self.y("kisiler"))
+        self.assertEqual(self.paket("--kisi", "Bora", "--gelen", "ne yapayım")["ornekler"][0], {"gelen": "ne yapayım", "cevap": "bekle"})
+
+    def test_belirsiz_tarih_ve_imza_ciftlemez(self):
+        d = self.k / "s.txt"
+        d.write_text("3/5/26, 14:05 - Tuna: a\n3/5/26, 14:06 - Deniz Arda: olur", encoding="utf-8")
+        self.assertIn("gün-ay", self.y("ogren", str(d), "--ben", "Deniz Arda"))
+        d.write_text(d.read_text() + "\n3/25/26, 14:06 - Deniz Arda: tamam", encoding="utf-8")
+        self.assertIn("1 yeni mesaj, 1 zaten", self.y("ogren", str(d)))
+        import sqlite3
+        with sqlite3.connect(self.veri / "yansi.db") as db:
+            self.assertEqual(db.execute("SELECT zaman FROM mesaj ORDER BY zaman").fetchall(), [("2026-03-05T14:06",), ("2026-03-25T14:06",)])
+        db.close()
+        m = self.k / "m"
+        m.mkdir()
+        for i in range(1, 6):
+            (m / f"{i}.eml").write_bytes(mail(f"{i}. bölüm ekte hocam.\nÇınar Atölyesi", tarih=f"Wed, {i} Mar 2026 10:00:00 +0300").as_bytes())
+            if i in (1, 5):  # Tek mailde imza tanınmaz, beş mailde tanınır.
+                self.y("ogren", str(m), "--ben", "deniz@ornek.com")
+        self.assertIn("     5  Defne Hoca", self.y("kisiler"))
+
+    def test_yanlis_ben_geri_alinir(self):
+        d = "ornek/WhatsApp Sohbeti - Tuna Usta.txt"
+        self.assertNotIn("Uyarı", self.y("ogren", d, "--ben", "Tuna Usta"))
+        self.assertIn("deniz arda, tuna usta", self.y("ogren", "ornek/mesajlar.jsonl", "--ben", "Deniz Arda"))
+        self.assertIn("tuna usta", self.y("ben"))
+        self.assertIn("sil", self.y("ben", "--sil", "TUNA USTA"))
+        self.assertEqual(self.y("ben").strip(), "deniz arda")
+        self.assertNotIn("Deniz", self.y("kisiler"))
+        self.assertNotIn("Tabla bitti".encode(), (self.veri / "yansi.db").read_bytes())
+        self.y("ogren", d)
+        self.assertIn("    15  Tuna Usta", self.y("kisiler"))
+        self.assertIn("mat olsun", self.paket("--kisi", "Tuna Usta", "--gelen", "mat mı atalım")["ornekler"][0]["cevap"])
+        self.y("ben", "--sil", "yok", kod=1)
+
+    @unittest.skipIf(sys.platform == "win32", "POSIX izinleri")
+    def test_yarim_emoji_izinsiz_dosya_ve_klasor_izni(self):
+        self.veri.mkdir(mode=0o755)
+        self.veri.chmod(0o755)
+        (self.k / "e.jsonl").write_text('{"kisi":"Bora","benden":true,"zaman":"2026-03-01T10:00","metin":"olur \\ud83d"}', encoding="utf-8")
+        self.y("ogren", str(self.k / "e.jsonl"))
+        self.assertEqual(self.paket(*self.girdi(kisi="Bora", gelen="a \ud83d"))["ornekler"][0]["cevap"], "olur")
+        self.assertEqual(stat.S_IMODE(self.veri.stat().st_mode), 0o755)
+        if os.geteuid():  # root her dosyayı okur
+            (self.k / "e.jsonl").chmod(0)
+            self.assertIn("iznin", self.y("ogren", str(self.k / "e.jsonl"), kod=1))
+
+    def test_hatirlatma_kisa_rica_one(self):
+        k = [("Bora", True, f"2026-03-{g:02}T10:00", m) for g, m in enumerate(
+            ["tamam"] * 14 + ["masa ne durumda haber verir misin", "faturayı atar mısın", "hafta sonu denize gittik çok güzeldi unutamam " * 6,
+                              "bugün hava güzel", "dün maç izledim"], 1)]
+        self.jsonl(k)
+        o = [x["cevap"] for x in self.paket("--kisi", "Bora", "--amac", "hatirlatma")["ornekler"]]
+        self.assertEqual(o[:2], ["masa ne durumda haber verir misin", "faturayı atar mısın"])
+        self.assertNotIn("denize", " ".join(o[:4]))
+
+    def test_unutulan_ad_kalanlarda_gorunmez(self):
+        self.jsonl(self.konusma("Bora Kaya", 2) + self.konusma("Ege", 20, "borayla konuştum, Bora'ya da söyle {i}"))
+        self.y("unut", "Bora Kaya")
+        ham = (self.veri / "yansi.db").read_bytes().lower()
+        self.assertNotIn(b"bora", ham)
+        self.assertIn("[kişi] konuştum, [kişi]'ya da söyle", self.paket("--kisi", "Ege")["ornekler"][0]["cevap"])
+
+    def test_kisiler_hazir_kume_satiri(self):
+        self.jsonl(self.konusma("Ege", 3) + self.konusma("Bora'nın $(x)", 3, "kanka {i}"))
+        s = self.y("kisiler")
+        self.assertIn("yansi kume Ege KÜME", s)
+        self.assertIn("""yansi kume 'Bora'"'"'nın $(x)' arkadaş""", s)
 
     def test_unut_iz_birakmaz(self):
         self.jsonl(self.konusma("Bora", 400, "gizlikelime {i} " + "x" * 200) + self.konusma("Ege", 2))
@@ -422,7 +613,8 @@ class Komut(unittest.TestCase):
     def test_bos_ve_yanlis_kullanim(self):
         self.assertIn("Önce", self.y("hazirla", "--kisi", "Bora", kod=1))
         self.assertIn("bulunamadı", self.y("ogren", "yok.txt", kod=1))
-        self.assertIn("Komut eksik", self.y("hazirla", kod=2))
+        self.assertIn("kisi", self.y("hazirla", kod=1))
+        self.assertIn("Komut eksik", self.y("olmayan", kod=2))
         self.assertIn("--ben", self.y("ogren", "ornek/WhatsApp Sohbeti - Tuna Usta.txt", kod=1))
 
     def test_on_bin_mesaj_hizi(self):

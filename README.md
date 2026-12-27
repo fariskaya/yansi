@@ -63,18 +63,21 @@ unset YANSI_VERI
 | Mail | Gönderilenleri `.mbox` olarak ya da `.eml` klasörü olarak dışa aktar. |
 | Başka her şey | Satır başına bir kayıt olan `.jsonl`: `{"kisi": "Ad", "benden": true, "zaman": "2026-03-01T14:05", "metin": "..."}` |
 
-`--ben` dosyada geçen kendi adın ya da mail adresindir; bir kez vermen yeter, birden çok kez de yazabilirsin. Aynı kişi bir dosyada başka adla geçiyorsa o dosyayı `--kisi "Ad"` ile yükle. Aynı dosyayı ya da daha uzun hâlini yeniden yüklemek mesajları çiftlemez.
+`--ben` dosyada geçen kendi adın ya da mail adresindir; bir kez vermen yeter, birden çok kez de yazabilirsin. Yanlış ad verdiysen `yansi ben` listeyi gösterir, `yansi ben --sil "Ad"` adı ve o adla sen sayılan mesajları siler. Aynı kişi bir dosyada başka adla geçiyorsa o dosyayı `--kisi "Ad"` ile yükle. Aynı dosyayı ya da daha uzun hâlini yeniden yüklemek mesajları çiftlemez.
 
-Yansı kişileri aile, arkadaş, iş, müşteri ve resmî diye kümeler. İlk küme tahmindir ve öyle yazar; `yansi kume` ile sen onaylarsın.
+Yansı kişileri aile, arkadaş, iş, müşteri ve resmî diye kümeler. İlk küme tahmindir ve öyle yazar; `yansi kisiler` onaylaman için hazır komut satırlarını sonda gösterir.
 
 ## Nasıl çalışır
 
-- **Yalnız senin yazdıkların üsluptur.** Karşının mesajı "neye cevap verdin" bilgisi için durur. Alıntılanan eski mail, imza, otomatik cevap, iletilen metin, medya ve sistem satırları ayıklanır.
-- **Bilgi üsluptan ayrıdır.** Örneklerdeki tarih, saat, tutar, telefon, IBAN, adres, bağlantı ve mail adresi `[tarih]`, `[tutar]` gibi yer tutucuya döner. Maskeleme kalıplarla yapılır, her şeyi yakalamaz: "yarın" ya da "yan dükkân" gibi sözler kalır.
-- **Veri azsa söyler.** Bir kişiye 15'ten az mesajın varsa sınırlar kümesinden, o da azsa bütün mesajlarından alınır ve `uyari` alanında yazar. Kişinin kendi hitabı biliniyorsa başkasına kullandığın hitap ona taşınmaz.
-- **Grup sohbetinde** kime cevap verdiğin belli olmadığı için eş kurulmaz; yazdıkların yalnız genel üsluba girer.
+- **Yalnız senin yazdıkların üsluptur.** Karşının mesajı "neye cevap verdin" bilgisi için durur. Kimin yazdığı kesin değilse mesaj atılır: mailde alıntının başladığı yerden sonrası bütünüyle (araya yazdığın cevaplar da), alıntı sınırı bulunamayan uzun yanıtlar (sayısını söyler), imza, otomatik cevap ve iletilen metin; WhatsApp'ta medya ve sistem satırları, `~ Ad` diye görünen kişiler ve içine tarihli konuşma yapıştırılmış mesajlar.
+- **WhatsApp'ta iletilen mesaj ayıklanamaz.** Dışa aktarılan dosya "iletildi" bilgisini taşımaz; ilettiğin yazı senin sayılır. Yanlış bir örnek görürsen o kişiyi `unut`.
+- **Bilgi üsluptan ayrıdır.** Örneklerdeki tarih, saat, tutar, telefon, IBAN, adres, bağlantı, mail, plaka, kullanıcı adı, şifre ve uzun numara `[tarih]`, `[tutar]` gibi yer tutucuya döner. Maskeleme kalıplarla yapılır ve her şeyi yakalamaz.
+- **Maskede kalanlar:** mesajda adı geçen üçüncü kişiler, "yarın" gibi göreli günler, "yan dükkân" gibi yer tarifleri, para birimi yazılmamış küçük sayılar ("yüz elli olur"), `:` konmadan yazılmış rakamsız şifreler. Hassas bir yazışman varsa o kişiyi hiç öğretme.
+- **Veri azsa söyler.** Bir kişiye 15'ten az mesajın varsa sınırlar kümesinden, o da azsa bütün mesajlarından alınır ve `uyari` alanında yazar.
+- **Başkasına yazdığın metin kendiliğinden taşınmaz.** Az mesajlı kişiye başkasından örnek, ancak ikisini de aynı kümeye sen onayladıysan verilir. O zaman da yalnız senin yazdığın girer, karşının sözü girmez, kayıtlı kişi adları `[kişi]` olur. Küme tahminse ya da genel profile düşülmüşse yalnız sayılar gider.
+- **Grup sohbetinde** kime cevap verdiğin belli olmadığı için eş kurulmaz; yazdıkların yalnız genel sayılara girer.
 
-Paketin alanları: `surum`, `kisi`, `kume`, `kume_onayli`, `sinirlar` (`ortanca_uzunluk`, `p80_uzunluk`: harf; `mesaj_sayisi`: bu sınırların kaç mesajdan çıktığı), `aliskanlik` (`hitap`, `emoji_orani`, `buyuk_harf_orani`: 0-1 arası), `ornekler` (en çok 8; konuşmayı sen başlattıysan `gelen` boştur), `kaynak` (`kisi`, `kume`, `genel`), `uyari`.
+Paketin alanları: `surum`, `kisi`, `kume`, `kume_onayli`, `sinirlar` (`ortanca_uzunluk`, `p80_uzunluk`: harf; `mesaj_sayisi`: bu sınırların kaç mesajdan çıktığı), `aliskanlik` (`hitap`, `emoji_orani`, `buyuk_harf_orani`: 0-1 arası), `ornekler` (en çok 8; konuşmayı sen başlattıysan ya da örnek başka kişiye yazıldıysa `gelen` boştur), `kaynak` (`kisi`, `kume`, `genel`), `uyari`.
 
 [Yanıtay](https://github.com/fariskaya/yanitay) kuruluysa hatırlatma metnini Yansı'nın paketiyle hazırlatır. İkisi de tek başına çalışır.
 
@@ -83,7 +86,8 @@ Paketin alanları: `surum`, `kisi`, `kume`, `kume_onayli`, `sinirlar` (`ortanca_
 - **Yerel olan araçtır, model değil.** `hazirla` çıktısı (en çok 8 maskeli örnek) ve gelen mesaj, kullandığın ajanın modeline gider. Bunu istemediğin kişiyi hiç öğretme ya da `yansi unut` ile sil.
 - Yansı ağa bağlanmaz, mesaj göndermez, model çağırmaz, kullanım verisi toplamaz.
 - Kayıt tek dosyadır, şifreli değildir, yalnız senin kullanıcına açıktır: Linux `~/.local/share/yansi`, macOS `~/Library/Application Support/yansi`, Windows `%LOCALAPPDATA%\yansi`. `YANSI_VERI` ile değişir.
-- `unut` kişinin mesajlarını veritabanının boş sayfalarından da siler. Yedeklerin, dışa aktardığın dosya ve grup sohbetlerinde yazdıkların buna dahil değildir.
+- `unut` kişinin mesajlarını veritabanının boş sayfalarından da siler, adını kalan mesajlarda `[kişi]` yapar. Takma adlar, dışa aktardığın dosyalar, yedeklerin ve sonradan yükleyeceğin dosyalar buna dahil değildir.
+- Ajan kişi adını ve mesajı komut satırına yazmaz, `--girdi` ile geçici bir JSON dosyasından verir. Mesajın içindeki işaretler böylece bilgisayarında komut olarak çalışamaz.
 
 ## Sınırları
 
