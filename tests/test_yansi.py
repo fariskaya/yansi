@@ -361,6 +361,21 @@ class Metin(unittest.TestCase):
                 self.assertEqual(maskele(metin), metin)
 
 
+class KayitDosyasi(unittest.TestCase):
+    def test_acilinca_dosya_degismez(self):
+        """Windows metin kipi dosya sonundaki 0x1A baytını siler; veritabanı o anda bozulur."""
+        from unittest import mock
+        from yansi import depo
+        with tempfile.TemporaryDirectory() as k, mock.patch.object(depo, "klasor", lambda: Path(k)):
+            depo.ac().close()
+            dosya = Path(k) / "yansi.db"
+            once = dosya.read_bytes()[:-1] + b"\x1a"
+            dosya.write_bytes(once)
+            with mock.patch.object(depo.sqlite3, "connect", side_effect=RuntimeError):
+                self.assertRaises(RuntimeError, depo.ac)
+            self.assertEqual(dosya.read_bytes(), once)
+
+
 class Komut(unittest.TestCase):
     def setUp(self):
         self._k = tempfile.TemporaryDirectory()

@@ -36,7 +36,8 @@ def ac():
     k = klasor()
     k.mkdir(parents=True, exist_ok=True, mode=0o700)  # Var olan klasörün izni değişmez; kayıt dosyası hep 600'dür.
     dosya = k / "yansi.db"
-    os.close(os.open(dosya, os.O_CREAT | os.O_RDWR, 0o600))
+    # O_BINARY: Windows metin kipinde açılan dosyanın sonundaki 0x1A baytını siler, veritabanı bozulur.
+    os.close(os.open(dosya, os.O_CREAT | os.O_RDWR | getattr(os, 'O_BINARY', 0), 0o600))
     dosya.chmod(0o600)
     db = sqlite3.connect(dosya)
     db.row_factory = sqlite3.Row

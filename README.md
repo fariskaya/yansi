@@ -100,6 +100,8 @@ Kısa şahsi sohbeti senin yerine yürütmez; o an ne yaptığını bilemez. Üs
 python3 -m unittest discover -s tests
 ```
 
+Testler Linux ve Windows'ta geçti; macOS'ta henüz denenmedi.
+
 ## Teşekkür
 
 Kod alınmadı, şu fikirlerden yararlanıldı: otomatik ve alıntı metni ayıklama, bilgiyi örnekten ayırma [email-voice](https://github.com/DEX-XL/email-voice); düzeltmeden öğrenme ve bağlama göre ayrı üslup [reword](https://github.com/starrybodies/reword); benzer eski yazışmayı örnek verme [digital_twin_bot](https://github.com/najmabegum-dev/digital_twin_bot); Türkçe WhatsApp dosyasından üslup çıkarma [digitaltwin](https://github.com/kkdrhn/digitaltwin).
